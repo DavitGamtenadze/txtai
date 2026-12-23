@@ -275,6 +275,43 @@ class TestTools(unittest.TestCase):
             self.assertEqual(tool.name, function.__name__)
             self.assertEqual(tool("Paris"), "sunny in Paris")
 
+    def testToolsDocstringMissing(self):
+        """
+        Test function tools without a docstring use the configured description and callable objects use __call__ documentation
+        """
+
+        def weather(city: str) -> str:
+            return f"sunny in {city}"
+
+        # pylint: disable=C0115
+        class Weather:
+            def __call__(self, city: str) -> str:
+                """
+                Gets the weather for a city
+
+                Args:
+                    city: city name
+                """
+
+                return f"sunny in {city}"
+
+        # Arguments without documentation are described by name
+        config = {"name": "weather", "description": "Gets the weather for a city"}
+        for tool, description in [
+            ({**config, "target": weather}, "city"),
+            ({**config, "target": lambda city: f"sunny in {city}"}, "city"),
+            ({**config, "target": Weather()}, "city name"),
+            (Weather(), "city name"),
+        ]:
+            tool = ToolFactory.create({"tools": [tool]})[0]
+            self.assertEqual((tool.name, tool.description), ("weather", "Gets the weather for a city"))
+            self.assertEqual(tool.inputs, {"city": {"type": "any", "description": description}})
+            self.assertEqual(tool(city="Boston"), "sunny in Boston")
+
+        # A function without a docstring or configured description can't be described
+        with self.assertRaises(DocstringError):
+            ToolFactory.create({"tools": [weather]})
+
     def testToolsEditCRLF(self):
         """
         Test the edit tool preserves CRLF line endings

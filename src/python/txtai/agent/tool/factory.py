@@ -17,7 +17,7 @@ from .grep import GrepTool
 from .mcp import MCPTool
 from .question import QuestionTool
 from .read import ReadTool
-from .schema import ToolSchema, TypeHintError
+from .schema import DocstringError, ToolSchema, TypeHintError
 from .skill import SkillTool
 from .todo import TodoWriteTool
 from .websearch import WebSearchTool
@@ -136,8 +136,14 @@ class ToolFactory:
         try:
             # Try to create using type hints - this fails when no annotations are available
             return ToolFactory.fromhints(target, config)
+        except DocstringError:
+            # Functions need a docstring unless a description is configured, callable objects are documented by __call__
+            if "description" not in config and isinstance(target, (FunctionType, MethodType)):
+                raise
         except TypeError:
-            return ToolFactory.fromdocs(target, config)
+            pass
+
+        return ToolFactory.fromdocs(target, config)
 
     @staticmethod
     def istool(tool):
@@ -264,12 +270,8 @@ class ToolFactory:
         signature = inspect.signature(target)
         inputs = {}
         for pname, param in signature.parameters.items():
-            if (
-                param.default == inspect.Parameter.empty
-                and pname in parameters
-                and param.kind not in (inspect.Parameter.VAR_KEYWORD, inspect.Parameter.VAR_POSITIONAL)
-            ):
-                inputs[pname] = {"type": "any", "description": parameters[pname]}
+            if param.default == inspect.Parameter.empty and param.kind not in (inspect.Parameter.VAR_KEYWORD, inspect.Parameter.VAR_POSITIONAL):
+                inputs[pname] = {"type": "any", "description": parameters.get(pname, pname)}
 
         # Create function tool
         return FunctionTool(
